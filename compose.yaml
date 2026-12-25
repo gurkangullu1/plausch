@@ -1,0 +1,25 @@
+# Einrichten mit ./install.sh, siehe README
+name: plausch
+services:
+  plausch:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_HOST: "${DOMAIN:?Bitte DOMAIN setzen}"
+      INVITE_CODE: "${INVITE_CODE:?Bitte INVITE_CODE setzen}"
+      TRUST_PROXY: "1"
+      MAX_FILE_MB: "200"
+      MAX_USER_MB: "2000"
+      MAX_TOTAL_MB: "${MAX_TOTAL_MB:-20000}"
+    volumes: ["daten:/app/data"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  caddy: # holt und erneuert das https-Zertifikat automatisch
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to plausch:3000
+    depends_on: { plausch: { condition: service_healthy } }
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+volumes: { daten: {}, caddy: {} }
