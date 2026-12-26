@@ -176,3 +176,4 @@ body.cover #side{filter:blur(28px)}
 @media (min-width:640px){body:not(.split) .gate{max-width:none}.gate .hero,.gate .sheet{width:100%;max-width:560px;margin-inline:auto}body:has(.gate){background:#000}.gate{justify-content:center}.gate .hero{flex:none}.gate .sheet{border-radius:34px;padding-bottom:28px}}
 .group{font-size:20px;padding:22px 14px 6px}
 .none{padding:8px 14px;color:var(--mute)}
+.person .last{grid-column:2/4}
