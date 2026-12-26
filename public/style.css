@@ -26,7 +26,7 @@ header{display:flex;align-items:center;gap:4px;padding:max(10px,env(safe-area-in
 header h1{font-size:32px;flex:1;padding-left:8px}
 header .icon+h1{font-size:23px;padding-left:4px}
 .icon{width:46px;min-height:46px;padding:0;display:grid;place-items:center;flex:none}
-@media (hover:hover){.icon:hover,.chat:hover,.title:hover{background:var(--soft)}.primary:hover,.send:hover{background:var(--press)}}
+@media (hover:hover){.icon:hover,.chat:hover,.person:hover,.title:hover{background:var(--soft)}.primary:hover,.send:hover{background:var(--press)}}
 .title{flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;padding:4px 10px 4px 4px;line-height:1.25}
 .title b,.title small{display:block}
 .title b{font-size:18px;font-weight:700}
@@ -66,9 +66,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1.5px so
 
 ul{list-style:none;padding:0}
 .chats{padding:4px 8px 110px}
-.chat{width:100%;display:grid;grid-template-columns:auto 1fr auto;gap:1px 14px;text-align:left;padding:11px 12px;border-radius:24px;align-items:center}
-.chat:active{transform:scale(.985)}
-.chat .avatar{grid-row:1/3}
+.chat,.person{width:100%;display:grid;grid-template-columns:auto 1fr auto;gap:1px 14px;text-align:left;padding:11px 12px;border-radius:24px;align-items:center}
+.chat:active,.person:active{transform:scale(.985)}
+.chat .avatar,.person .avatar{grid-row:1/3}
 .name{font-weight:680;font-size:18px;align-self:end}
 .chat time{font-size:14px;color:var(--mute);text-align:right;align-self:end}
 .last{color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;align-self:start}
@@ -174,3 +174,5 @@ body.split #app .title{padding-left:4px}
 .idle .empty{padding-bottom:0}
 body.cover #side{filter:blur(28px)}
 @media (min-width:640px){body:not(.split) .gate{max-width:none}.gate .hero,.gate .sheet{width:100%;max-width:560px;margin-inline:auto}body:has(.gate){background:#000}.gate{justify-content:center}.gate .hero{flex:none}.gate .sheet{border-radius:34px;padding-bottom:28px}}
+.group{font-size:20px;padding:22px 14px 6px}
+.none{padding:8px 14px;color:var(--mute)}

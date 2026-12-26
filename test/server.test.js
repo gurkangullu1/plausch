@@ -100,3 +100,12 @@ test('Dateien: hochladen, fortsetzen, holen, löschen, Grenzen', async (t) => {
   await fetch(base + id, { method: 'DELETE' }); assert.equal(readdirSync(s.blobDir).length, 1);
   await a.ask('delete'); assert.equal(readdirSync(s.blobDir).length, 0, 'mit dem Konto gelöscht');
 });
+test('Mitgliederliste nur auf privaten Servern und nur für Angemeldete', async (t) => {
+  const { host } = await setup(t, { inviteCode: 'x' }), a = await client(host), b = await client(host);
+  assert.equal((await a.ask('members')).err, 'invalid');
+  await reg(a, host, 'anna', C.createKeys(), 'x'); await reg(b, host, 'ben', C.createKeys(), 'x'); await tick();
+  assert.deepEqual((await a.ask('members')).names, ['anna', 'ben']); assert.ok(a.msgs.some((m) => m.t === 'members'));
+  await b.ask('delete'); assert.deepEqual((await a.ask('members')).names, ['anna']);
+  const open = await setup(t), c = await client(open.host); await reg(c, open.host, 'cleo', C.createKeys());
+  assert.deepEqual((await c.ask('members')).names, []);
+});

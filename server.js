@@ -63,6 +63,7 @@ export function createServer({ dbPath = ':memory:', publicHost = '', trustProxy 
     CREATE INDEX IF NOT EXISTS q_rcpt ON queue(rcpt,seq);`);
   const q = Object.fromEntries(Object.entries({
     user: 'SELECT * FROM users WHERE name=?', gone: 'SELECT 1 FROM gone WHERE name=?',
+    names: 'SELECT name FROM users ORDER BY name',
     addUser: 'INSERT INTO users VALUES(?,?,?,?,?)', setSpk: 'UPDATE users SET spk=? WHERE name=?',
     addOpk: 'INSERT OR IGNORE INTO opks VALUES(?,?,?)', nOpk: 'SELECT count(*) n FROM opks WHERE name=?',
     popOpk: 'DELETE FROM opks WHERE rowid=(SELECT rowid FROM opks WHERE name=? LIMIT 1) RETURNING id,pub',
@@ -130,6 +131,8 @@ export function createServer({ dbPath = ':memory:', publicHost = '', trustProxy 
     wss.handleUpgrade(req, socket, head, (ws) => connect(ws, req));
   });
 
+  // Nur auf privaten Servern mit Einladungscode sehen sich alle Mitglieder gegenseitig.
+  const membersChanged = () => { if (inviteCode) for (const ws of online.values()) if (ws.readyState === 1) ws.send('{"t":"members"}'); };
   const deliver = (ws, r) => ws.send(JSON.stringify({ t: 'msg', seq: r.seq, cid: r.cid, from: r.sender, ts: r.ts, body: JSON.parse(r.body) }));
 
   function connect(ws, req) {
@@ -161,6 +164,7 @@ export function createServer({ dbPath = ':memory:', publicHost = '', trustProxy 
           q.addUser.run(m.name, m.ed, m.ik, m.ikSig, JSON.stringify(m.spk));
           for (const k of m.opks) q.addOpk.run(m.name, k.id, k.pub);
         });
+        membersChanged();
         return login(m.name);
       },
       auth(m) {
@@ -175,6 +179,7 @@ export function createServer({ dbPath = ':memory:', publicHost = '', trustProxy 
         atomic(() => { q.setSpk.run(JSON.stringify(m.spk), me); for (const k of m.opks) q.addOpk.run(me, k.id, k.pub); });
         return {};
       },
+      members() { return { names: inviteCode ? q.names.all().map((u) => u.name) : [] }; },
       bundle(m) {
         if (!limLookup(me)) throw 'slow';
         const u = typeof m.name === 'string' && q.user.get(m.name);
@@ -205,6 +210,7 @@ export function createServer({ dbPath = ':memory:', publicHost = '', trustProxy 
       delete() {
         atomic(() => { q.rmUser.run(me); q.rmOpk.run(me); q.rmPush.run(me); q.rmQ.run(me, me); q.bury.run(me); });
         blobs.removeOwner(me);
+        membersChanged();
         setImmediate(() => ws.close());
         return {};
       },

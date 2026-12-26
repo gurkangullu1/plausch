@@ -48,9 +48,10 @@ export class Core {
         const m = JSON.parse(e.data);
         if (m.t === 'res') { const w = this.waiting.get(m.rid); this.waiting.delete(m.rid); w?.(m); }
         else if (m.t === 'msg') this.receive(ws, m).catch(console.error);
+        else if (m.t === 'members') this.loadMembers();
         else if (m.t === 'hello') {
           const err = await this.login(m.nonce).catch(() => 'offline');
-          if (!err) { this.online = true; this.backoff = 1000; this.onOnline?.(); this.onChange(); this.flush(); this.upload(); }
+          if (!err) { this.online = true; this.backoff = 1000; this.onOnline?.(); this.onChange(); this.flush(); this.upload(); this.loadMembers(); }
           done(err);
           if (err) ws.close();
         }
@@ -101,6 +102,17 @@ export class Core {
   }
 
   // ---------- Kontakte ----------
+  async loadMembers() {
+    const r = await this.ask('members');
+    if (!r.ok || this.dead) return;
+    const names = r.names.filter((n) => typeof n === 'string' && /^[a-z0-9_]{3,20}$/.test(n) && n !== this.d.name);
+    if (String(names) !== String(this.d.members ?? [])) await this.run(() => { this.d.members = names; });
+  }
+  // Mitglieder, mit denen es noch keinen sichtbaren Chat gibt
+  get people() {
+    const has = (n) => { const c = Object.hasOwn(this.d.contacts, n) && this.d.contacts[n]; return c && (!c.hidden || c.blocked); };
+    return (this.d.members ?? []).filter((n) => !has(n));
+  }
   contact(name, id, accepted) {
     return this.d.contacts[name] = {
       name, ed: id.ed, ik: id.ik, accepted, verified: false, blocked: false, hidden: false,
@@ -310,6 +322,7 @@ export class Core {
       if (!settings.strangers) return null;
       c = this.contact(env.from, m.init, false);
       c.ttl = 0;
+      c.hidden = true; // erst eine echte Nachricht macht die Anfrage sichtbar
     }
     c.sessions = [session, ...c.sessions.filter((x) => x.sid !== m.sid)].slice(0, 5);
     if (fresh) c.seen.push(m.sid);

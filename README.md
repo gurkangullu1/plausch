@@ -44,6 +44,7 @@ Auf dem Handy die Seite „Zum Home-Bildschirm“ hinzufügen. Auf dem iPhone is
 - Benachrichtigungen laufen über Apple, Google, Mozilla oder Microsoft. Diese Dienste sehen den Zeitpunkt, aber weder Namen noch Text. Auch blockierte Personen können bei gesperrter App eine Benachrichtigung auslösen, weil der Server die Blockierliste nicht kennt.
 - Der Server erfährt, ob ein Umschlag eine Nachricht oder nur eine Bestätigung ist.
 - Der Server sieht, wer wie große Dateien hochlädt. Andere Dateiarten (z. B. PDF, WebM) werden unverändert gesendet, samt Metadaten.
+- Mit Einladungscode sehen alle Mitglieder die Namen aller anderen unter „Kontakte“.
 - Selbstlöschung schützt nicht vor Screenshots.
 
 ## Tests

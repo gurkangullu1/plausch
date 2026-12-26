@@ -18,11 +18,13 @@ try {
     await p.getByRole('button', { name: 'Loslegen' }).click(); await p.locator('#side').getByText('Noch keine Chats.').waitFor(); return p;
   };
   const [a, x] = await Promise.all([user('mama'), user('ben', true)]);
-  await a.locator('#side').getByRole('button', { name: 'Neuer Chat' }).click(); await a.getByLabel('Name der Person').fill('ben'); await a.getByRole('button', { name: 'Chat öffnen' }).click();
+  await a.getByRole('button', { name: 'ben schreiben' }).waitFor(); if (shots) await a.screenshot({ path: `${shots}/ipad-3.png` });
+  await a.getByRole('button', { name: 'ben schreiben' }).click();
   const say = async (p, t) => { await p.getByRole('textbox', { name: 'Nachricht' }).fill(t); await p.getByRole('button', { name: 'Senden', exact: true }).click(); };
   await say(a, 'Kommst du am Sonntag zum Essen?');
   await x.locator('#side .chat').click(); await x.getByRole('button', { name: 'Annehmen' }).click(); await say(x, 'Na klar! Soll ich Kuchen mitbringen?');
   await a.locator('.msg', { hasText: 'Kuchen' }).waitFor(); await say(a, 'Unbedingt.');
+  assert.equal(await a.locator('.person').count(), 0, 'nicht doppelt');
   await a.locator('#side .chat.here', { hasText: 'Unbedingt' }).waitFor(); assert.ok(await a.locator('#msgs').isVisible());
   if (shots) await a.screenshot({ path: `${shots}/ipad-2.png` });
   await a.setViewportSize({ width: 700, height: 900 }); await a.locator('#side').waitFor({ state: 'hidden' }); assert.equal(await a.locator('.msg').count(), 3);

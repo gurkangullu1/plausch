@@ -173,8 +173,19 @@ function listParts() {
       h('span', { className: 'last' }, !c.accepted ? 'Möchte dir schreiben' : m ? (m.sys ? sysText(c, m.sys) : (m.me ? 'Du: ' : '') + preview(m)) : 'Noch keine Nachrichten'),
       c.unread > 0 && h('span', { className: 'badge', ariaLabel: `${c.unread} ungelesen` }, String(c.unread))));
   };
+  const people = core.people, person = (n) => {
+    const old = Object.hasOwn(core.d.contacts, n) ? core.d.contacts[n] : null;
+    const b = h('button', { type: 'button', className: 'person', ariaLabel: `${n} schreiben`, onclick: async () => {
+      b.disabled = true;
+      const err = await core.add(n);
+      if (err) { b.disabled = false; await confirmBox('Hat nicht geklappt', errText(err), 'Verstanden', false); } else go('chat', n);
+    } }, avatar(n, '', old?.accepted && old.pic), h('span', { className: 'name' }, n), h('span', { className: 'last' }, 'Tippen zum Schreiben'));
+    return h('li', {}, b);
+  };
   return [top(h('h1', {}, 'Plausch'), null, iconBtn('lock', 'Sperren', lock), iconBtn('gear', 'Einstellungen', () => go('settings'))), status(),
-    h('main', {}, all.length ? h('ul', { className: 'chats' }, all.map(item))
+    h('main', {}, all.length || people.length ? h('div', { className: 'chats' },
+      all.length ? h('ul', {}, all.map(item)) : h('p', { className: 'none' }, 'Noch keine Chats. Schreib jemandem aus deinen Kontakten.'),
+      people.length > 0 && [h('h2', { className: 'group' }, 'Kontakte'), h('ul', { className: 'people' }, people.map(person))])
       : h('div', { className: 'empty' }, logo(), h('h2', {}, 'Noch keine Chats.'), h('p', {}, 'Frag jemanden nach dem Plausch-Namen und leg los. Deiner ist ', h('b', {}, core.d.name), '.'))),
     h('footer', { className: 'float' }, h('button', { type: 'button', className: 'primary', onclick: () => go('add') }, icon('edit'), 'Neuer Chat'))].filter(Boolean);
 }
@@ -184,7 +195,7 @@ function add() {
     const n = name.value.trim().toLowerCase(), err = await core.add(n);
     if (err) return errText(err);
     go('chat', n);
-  }, field('Name der Person', name), h('p', { className: 'hint' }, 'Es gibt absichtlich keine Suche und keinen Zugriff auf dein Adressbuch.'), submit('Chat öffnen'))));
+  }, field('Name der Person', name), h('p', { className: 'hint' }, 'Alle aus eurem Kreis findest du auch in der Chatliste unter „Kontakte“.'), submit('Chat öffnen'))));
   name.focus();
 }
 
