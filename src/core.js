@@ -7,10 +7,14 @@ const DAY = 864e5;
 export const TTLS = [0, 3600e3, DAY, 7 * DAY, 30 * DAY];
 export const MAX_TEXT = 4000;
 const uid = () => crypto.randomUUID();
+export function parseLoc(l) {
+  const ok = l && [l.lat, l.lon, l.acc].every(Number.isFinite) && Math.abs(l.lat) <= 90 && Math.abs(l.lon) <= 180 && l.acc >= 0;
+  return ok ? { lat: +l.lat.toFixed(6), lon: +l.lon.toFixed(6), acc: Math.min(Math.round(l.acc), 1e6) } : null;
+}
 
 export const freshData = (name, invite = '') => ({
   name, invite, registered: false, keys: C.createKeys(), contacts: {}, outbox: [], recent: [],
-  settings: { autoLock: 5, readReceipts: false, defaultTtl: 0, notify: false, strangers: true },
+  settings: { autoLock: 5, readReceipts: true, receiptsAsked: true, defaultTtl: 0, notify: false, strangers: true },
 });
 
 export class Core {
@@ -139,14 +143,14 @@ export class Core {
   // ---------- Senden ----------
   queue(c, payload, msgId = null) {
     const body = C.encrypt(c.sessions[0], this.d.name, c.name, payload);
-    this.d.outbox.push({ cid: uid(), to: c.name, body, msgId, quiet: !['text', 'file'].includes(payload.k) });
+    this.d.outbox.push({ cid: uid(), to: c.name, body, msgId, quiet: !['text', 'file', 'loc'].includes(payload.k) });
   }
   note(c, sys) { c.msgs.push({ id: uid(), sys, ts: Date.now() }); c.at = Date.now(); }
-  async send(c, text) {
+  async send(c, text, loc = null) {
     await this.run(() => {
-      const now = Date.now(), m = { id: uid(), me: true, text, ts: now, st: 'wait', exp: c.ttl ? now + c.ttl : 0 };
+      const now = Date.now(), m = { id: uid(), me: true, text, ...(loc && { loc }), ts: now, st: 'wait', exp: c.ttl ? now + c.ttl : 0 };
       c.msgs.push(m); c.at = now;
-      this.queue(c, { k: 'text', id: m.id, text, ttl: c.ttl }, m.id);
+      this.queue(c, loc ? { k: 'loc', id: m.id, loc, ttl: c.ttl } : { k: 'text', id: m.id, text, ttl: c.ttl }, m.id);
       this.syncPic(c);
     });
     this.flush();
@@ -331,9 +335,10 @@ export class Core {
     const ids = Array.isArray(p.ids) ? p.ids : [];
     const file = p.k === 'file' && F.parseFile(p.file);
     const isText = p.k === 'text' && typeof p.text === 'string' && p.text.length <= MAX_TEXT;
-    if ((isText || file) && typeof p.id === 'string') {
+    const loc = p.k === 'loc' && parseLoc(p.loc);
+    if ((isText || file || loc) && typeof p.id === 'string') {
       const ttl = TTLS.includes(p.ttl) ? p.ttl : 0;
-      c.msgs.push({ id: p.id, me: false, text: file ? '' : p.text, ...(file && { file: { ...file, lid: uid() } }), ts: Math.min(env.ts || now, now), ttl, exp: 0, new: true });
+      c.msgs.push({ id: p.id, me: false, text: isText ? p.text : '', ...(loc && { loc }), ...(file && { file: { ...file, lid: uid() } }), ts: Math.min(env.ts || now, now), ttl, exp: 0, new: true });
       c.unread++; c.at = now; c.hidden = false;
       if (c.accepted) this.queue(c, { k: 'dlv', ids: [p.id] });
       return c;
@@ -361,6 +366,8 @@ export class Core {
       c.accepted = true;
       const ids = c.msgs.filter((m) => !m.me && !m.sys).map((m) => m.id);
       if (ids.length) this.queue(c, { k: 'dlv', ids });
+      const seen = c.msgs.filter((m) => ids.includes(m.id) && !m.new).map((m) => m.id);
+      if (seen.length && this.d.settings.readReceipts) this.queue(c, { k: 'read', ids: seen });
       this.syncPic(c);
     });
     this.flush();

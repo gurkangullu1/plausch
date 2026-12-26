@@ -1,7 +1,8 @@
-import { Core, Vault, freshData, TTLS, MAX_TEXT } from './core.js';
+import { Core, Vault, freshData, parseLoc, TTLS, MAX_TEXT } from './core.js';
 import { exists, wipe } from './vault.js';
 import { safetyNumber, unb64 } from './crypto.js';
 import * as push from './push.js';
+import { EMOJI, isBigEmoji } from './emoji.js';
 import { prepare, profilePic, kind, MAX_FILE } from './files.js';
 
 const root = document.getElementById('app'), side = document.getElementById('side');
@@ -26,6 +27,9 @@ const SVG = 'http://www.w3.org/2000/svg';
 const ICONS = {
   back: 'M15 5l-7 7 7 7', plus: 'M12 5v14M5 12h14', send: 'M12 19V5M5.5 11.5L12 5l6.5 6.5', edit: 'M12 5v14M5 12h14',
   lock: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z',
+  pin: 'M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 7.2a2.4 2.4 0 1 1 0 4.8a2.4 2.4 0 0 1 0-4.8z',
+  smile: 'M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18zM9 9.5v.6M15 9.5v.6M8.2 14c2 2.6 5.6 2.6 7.6 0',
+  photo: 'M5 5h14a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 5 5zM4 16l4.5-4.5 4 4 3-3 4.5 4.5M15.5 8.7v.1',
   gear: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 0 1 0-5zM8 14.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 0 1 0-5z',
 };
 function svg(box, cls, ...paths) {
@@ -130,7 +134,7 @@ function unlock() {
       const vault = await Vault.unlock(pw.value);
       if (!vault) { pw.value = ''; pw.focus(); return 'Falsches Passwort.'; }
       core = new Core(vault, onChange, onMessage);
-      core.onOnline = onOnline; lastTouch = Date.now(); core.connect(); go('list');
+      core.onOnline = onOnline; lastTouch = Date.now(); core.connect(); go('list'); askReceipts();
     }, field('App-Passwort', pw), submit('Entsperren')),
     btn('Passwort vergessen?', async () => {
       if (await confirmBox('Alles zurücksetzen?', 'Ohne Passwort sind deine Nachrichten und dein Name verloren. Du kannst dieses Gerät leeren und mit einem neuen Namen neu anfangen.', 'Gerät leeren')) { await wipe(); onboarding(); }
@@ -199,10 +203,10 @@ function add() {
   name.focus();
 }
 
-const ST = { up: ['◷', 'Wird hochgeladen'], wait: ['◷', 'Wartet'], sent: ['✓', 'Gesendet'], dlv: ['✓✓', 'Zugestellt'], read: ['✓✓', 'Gelesen'], fail: ['!', 'Nicht gesendet'] };
+const ST = { up: ['◷', 'Wird hochgeladen'], wait: ['◷', 'Wartet auf Verbindung'], sent: ['◷', 'Unterwegs'], dlv: ['✓', 'Angekommen'], read: ['✓', 'Gelesen'], fail: ['!', 'Nicht gesendet'] };
 const KIND = { image: 'Foto', video: 'Video', audio: 'Audio', file: 'Datei' };
 const WHY = { toobig: 'Die Datei ist zu groß.', storage: 'Der Speicher auf dem Server ist voll.', missing: 'Die Datei fehlt auf diesem Gerät.' };
-const preview = (m) => (m.file ? KIND[kind(m.file.mime)] + (kind(m.file.mime) === 'file' ? `: ${m.file.name}` : '') : m.text);
+const preview = (m) => (m.loc ? 'Standort' : m.file ? KIND[kind(m.file.mime)] + (kind(m.file.mime) === 'file' ? `: ${m.file.name}` : '') : m.text);
 const bytes = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1).replace('.', ',')} MB`);
 
 // Entschlüsselte Dateien liegen nur im Arbeitsspeicher und nur, solange der Chat offen ist.
@@ -223,6 +227,23 @@ function zoom(f, url) {
   const d = h('dialog', { className: 'photo', onclose: () => d.remove() }, h('img', { src: url, alt: 'Foto' }),
     h('div', { className: 'row' }, btn('Schließen', () => d.close(), 'quiet'), saveLink(f, url, 'Speichern')));
   document.body.append(d); d.showModal();
+}
+// Keine eingebettete Karte: sonst erführe ein Kartendienst den Ort, ohne dass jemand darauf tippt.
+function placeCard({ lat, lon, acc }) {
+  const at = `${lat},${lon}`, url = /iPhone|iPad|Mac/.test(navigator.userAgent) ? `https://maps.apple.com/?ll=${at}&q=${at}` : `https://www.google.com/maps/search/?api=1&query=${at}`;
+  return h('a', { className: 'place', href: url, target: '_blank', rel: 'noopener noreferrer' }, h('span', { className: 'pin' }, icon('pin')),
+    h('span', {}, h('b', {}, 'Standort'), h('span', {}, `auf etwa ${acc < 1000 ? `${Math.max(acc, 1)} m` : `${Math.round(acc / 1000)} km`} genau`), h('u', {}, 'In Karten öffnen')));
+}
+async function sendPlace(c) {
+  if (!await confirmBox('Standort senden?', `${c.name} sieht dann, wo du gerade bist. Es wird nur dieser eine Ort gesendet, keine laufende Verfolgung.`, 'Senden', false)) return;
+  const cur = core;
+  try {
+    const { coords: p } = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 20_000, maximumAge: 30_000 }));
+    if (core && core === cur) await core.send(c, '', parseLoc({ lat: p.latitude, lon: p.longitude, acc: p.accuracy }));
+  } catch (e) {
+    console.warn('Standort:', e.message);
+    if (core === cur) await confirmBox('Standort nicht gefunden', e.code === 1 ? 'Erlaube Plausch den Zugriff auf deinen Standort in den Einstellungen deines Geräts.' : 'Dein Gerät konnte den Standort gerade nicht bestimmen. Versuche es noch einmal.', 'Verstanden', false);
+  }
 }
 function media(c, m) {
   const f = m.file, k = kind(f.mime), url = urls.get(f.lid), p = core.progress.get(f.lid);
@@ -248,7 +269,7 @@ function messages(c) {
       st && h('span', { className: `st ${m.st}`, title: st[1], ariaLabel: st[1] }, ` ${st[0]}`));
     // Körper und Fußzeile getrennt: ein neues Häkchen darf ein laufendes Video nicht neu starten.
     const body = f ? [urls.get(f.lid), f.have, f.gone, !f.have && p, c.accepted].join() : 'text';
-    out.push({ key: m.id, sig: body, foot, footSig: [m.st, p, m.exp].join(), make: () => h('li', { className: `msg ${m.me ? 'me' : 'you'}` }, f ? media(c, m) : h('p', { dir: 'auto' }, m.text),
+    out.push({ key: m.id, sig: body, foot, footSig: [m.st, p, m.exp].join(), make: () => h('li', { className: `msg ${m.me ? 'me' : 'you'}` }, f ? media(c, m) : m.loc ? placeCard(m.loc) : h('p', { dir: 'auto', className: isBigEmoji(m.text) ? 'big' : '' }, m.text),
       m.st === 'fail' && WHY[m.why] ? h('p', { className: 'gone' }, WHY[m.why]) : null, foot()) });
     if (m.st === 'fail') out.at(-1).sig += '!';
   }
@@ -298,14 +319,24 @@ function chat(c, full) {
   let ul = document.getElementById('msgs');
   if (full || !ul) {
     const box = h('textarea', { rows: 1, maxLength: MAX_TEXT, placeholder: 'Nachricht', ariaLabel: 'Nachricht', value: drafts[c.name] ?? '' });
-    const send = () => { const t = box.value.trim(); if (!t) return; box.value = ''; delete drafts[c.name]; box.style.height = ''; core.send(c, t); box.focus(); };
-    box.addEventListener('input', () => { drafts[c.name] = box.value; box.style.height = 'auto'; box.style.height = `${Math.min(box.scrollHeight, 140)}px`; });
+    const send = () => { const t = box.value.trim(); if (!t) return; box.value = ''; delete drafts[c.name]; box.style.height = ''; core.send(c, t); closeTray(); box.focus(); };
+    const changed = () => { drafts[c.name] = box.value; box.style.height = 'auto'; box.style.height = `${Math.min(box.scrollHeight, 140)}px`; };
+    box.addEventListener('input', changed);
+    const tray = h('div', { id: 'tray', hidden: true });
+    let open = '';
+    const closeTray = () => { tray.hidden = true; open = ''; };
+    const toggle = (name, ...kids) => { if (open === name) return closeTray(); open = name; tray.className = name; tray.replaceChildren(...kids); tray.hidden = false; tray.scrollTop = 0; };
+    const insert = (e) => { if (box.value.length + e.length > MAX_TEXT) return; box.setRangeText(e, box.selectionStart, box.selectionEnd, 'end'); changed(); };
+    const smileys = () => toggle('emojis', ...EMOJI.map(([name, all]) => h('section', { ariaLabel: name }, h('h2', {}, name), h('div', {}, all.map((e) => h('button', { type: 'button', onclick: () => insert(e) }, e))))));
+    const extras = () => toggle('extras',
+      h('button', { type: 'button', onclick: () => { closeTray(); pick.click(); } }, icon('photo'), 'Foto, Video oder Datei'),
+      h('button', { type: 'button', onclick: () => { closeTray(); sendPlace(c); } }, icon('pin'), 'Standort'));
     box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); send(); } });
     ul = h('ul', { id: 'msgs', className: 'msgs', ariaLive: 'polite' });
     const pick = h('input', { type: 'file', multiple: true, hidden: true, ariaLabel: 'Datei auswählen', onchange: () => { const f = [...pick.files]; pick.value = ''; attach(c, f); } });
     show(top(h('button', { className: 'title', onclick: () => go('info', c.name) }, avatar(c.name, 'small', c.accepted && c.pic), h('span', {}, h('b', {}, c.name), h('small', {}, c.verified ? 'Verifiziert ✓' : 'Sicherheit & Infos'))), () => go('list')),
-      h('div', { id: 'status' }), ul,
-      c.accepted ? h('footer', { className: 'compose' }, pick, iconBtn('plus', 'Foto, Video oder Datei anhängen', () => pick.click()), box, iconBtn('send', 'Senden', send, 'send'))
+      h('div', { id: 'status' }), ul, c.accepted && tray,
+      c.accepted ? h('footer', { className: 'compose' }, pick, iconBtn('plus', 'Anhängen', extras), h('div', { className: 'write' }, box, iconBtn('smile', 'Smileys', smileys)), iconBtn('send', 'Senden', send, 'send'))
         : h('footer', { className: 'request' }, h('p', {}, `${c.name} möchte dir schreiben. Kennst du diese Person?`),
           h('div', { className: 'row' }, btn('Blockieren', () => block(c), 'danger'), btn('Annehmen', async () => { await core.accept(c); render(true); }))));
     if (c.accepted && matchMedia('(pointer: fine)').matches) box.focus();
@@ -372,7 +403,7 @@ function settings() {
       core.d.pic?.img && btn('Bild entfernen', async () => { await core.setPic(null); go('settings'); }, 'link'), h('p', { className: 'myname' }, core.d.name), h('p', { className: 'hint' }, 'Gib ihn weiter, damit andere dir schreiben können.'),
       btn('Jemanden einladen', invite, 'quiet')),
     section('Privatsphäre',
-      toggle('Lesebestätigungen senden', 'Andere sehen, wann du gelesen hast', 'readReceipts'),
+      toggle('Lesebestätigungen senden', 'Andere sehen einen blauen Haken, wenn du gelesen hast', 'readReceipts'),
       toggle('Anfragen von Unbekannten', 'Aus: Nur Kontakte, die du selbst hinzufügst', 'strangers'),
       toggle('Benachrichtigungen', 'Ohne Namen und Text', 'notify', allowPush, () => push.disable(core)),
       field('Neue Chats: Nachrichten löschen nach', select(s.defaultTtl, ttlOptions, set('defaultTtl')))),
@@ -402,6 +433,13 @@ function onChange() { if (core) render(); }
 function onMessage(c) {
   if (document.visibilityState === 'visible' || !core?.d.settings.notify) return;
   push.notify().catch(() => {});
+}
+// Bestehende Konten hatten Lesebestätigungen aus: einmal fragen statt still umstellen.
+async function askReceipts() {
+  const c = core, s = c.d.settings;
+  if (s.receiptsAsked) return;
+  const yes = s.readReceipts || await confirmBox('Neu: blaue Haken', 'Ein Haken wird blau, sobald eine Nachricht gelesen wurde. Sollen andere sehen, wenn du ihre Nachrichten gelesen hast? Du kannst das jederzeit in den Einstellungen ändern.', 'Ja, zeigen', false);
+  if (core === c) await c.run(() => { s.readReceipts = yes; s.receiptsAsked = true; });
 }
 function onOnline() { if (core?.d.settings.notify) push.enable(core).catch(console.warn); }
 async function allowPush() {

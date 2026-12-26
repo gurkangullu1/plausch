@@ -31,9 +31,16 @@ try {
   await add(a, 'gibtsnicht'); await a.getByText('Diesen Namen gibt es nicht.').waitFor(); await back(a);
   await add(a, 'ben'); await say(a, 'Hallo Ben! <b>Kaffee</b> morgen?');
   await b.getByText('Möchte dir schreiben').click(); await seen(b, '<b>Kaffee</b>'); step('Anfrage kommt an, HTML bleibt Text');
-  await b.getByRole('button', { name: 'Annehmen' }).click(); await a.locator('.st.dlv').waitFor();
+  await b.getByRole('button', { name: 'Annehmen' }).click(); await a.locator('.st.read').waitFor();
   await say(b, 'Gerne, um zehn?'); await seen(a, 'um zehn'); step('Annehmen, Zustellhaken, Antwort');
 
+  // Smileys und Standort
+  await a.getByRole('button', { name: 'Smileys' }).click(); await a.getByRole('button', { name: '🥳', exact: true }).click(); if (shots) await a.screenshot({ path: `${shots}/9-smileys.png` });
+  await a.getByRole('button', { name: 'Senden', exact: true }).click(); await b.locator('.msg .big', { hasText: '🥳' }).waitFor();
+  await a.context().grantPermissions(['geolocation'], { origin: url }); await a.context().setGeolocation({ latitude: 48.137154, longitude: 11.576124, accuracy: 12 });
+  await a.getByRole('button', { name: 'Anhängen' }).click(); await a.getByRole('button', { name: 'Standort' }).click(); await a.locator('dialog').getByRole('button', { name: 'Senden' }).click();
+  await b.locator('.place').waitFor(); assert.match(await b.locator('.place').getAttribute('href'), /^https:\/\/(maps\.apple|www\.google)\.com\/.*48\.137154,11\.576124/);
+  await a.waitForFunction(() => document.querySelectorAll('.st.read').length === 3); if (shots) await a.screenshot({ path: `${shots}/10-haken.png` }); step('Smileys, Standort, blaue Haken');
   // Foto mit eingebautem Aufnahmeort
   const jpg = Buffer.from(await a.evaluate(() => { const c = document.createElement('canvas'); c.width = 900; c.height = 600; const g = c.getContext('2d'); const l = g.createLinearGradient(0, 0, 0, 600); l.addColorStop(0, '#7fb2ff'); l.addColorStop(.6, '#ffe3b0'); g.fillStyle = l; g.fillRect(0, 0, 900, 600); g.fillStyle = '#2f5d50'; g.beginPath(); g.moveTo(0, 600); g.lineTo(300, 260); g.lineTo(520, 470); g.lineTo(680, 330); g.lineTo(900, 600); g.fill(); return c.toDataURL('image/jpeg').split(',')[1]; }), 'base64');
   const exif = Buffer.from('Exif\0\0GPS-48.137-11.575'), seg = Buffer.concat([Buffer.from([0xff, 0xe1, 0, exif.length + 2]), exif]);

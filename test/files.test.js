@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as F from '../src/files.js';
+import { parseLoc } from '../src/core.js';
+import { isBigEmoji, EMOJI } from '../src/emoji.js';
 
 test('Stücke: Vertauschen, Abschneiden und Verändern fällt auf', async () => {
   const key = F.newKey(), size = F.CHUNK * 2 + 5, seal = await F.sealer(key, size), open = await F.opener(key, size);
@@ -28,4 +30,11 @@ test('Dateiangaben von Fremden werden geprüft', () => {
   const f = F.parseFile(ok); assert.equal(f.mime, 'application/octet-stream'); assert.equal(f.name, '....xfdp.exe');
   assert.equal(F.safeMime('image/svg+xml'), 'application/octet-stream');
   for (const bad of [{ srv: '../etc' }, { key: 'x' }, { size: 0 }, { size: 1e12 }, { name: 3 }]) assert.equal(F.parseFile({ ...ok, ...bad }), null);
+});
+test('Standort und Smileys', () => {
+  assert.deepEqual(parseLoc({ lat: 48.1371541, lon: 11.5, acc: 12.4, x: 1 }), { lat: 48.137154, lon: 11.5, acc: 12 });
+  for (const l of [null, {}, { lat: 91, lon: 0, acc: 1 }, { lat: '1', lon: 0, acc: 1 }, { lat: NaN, lon: 0, acc: 1 }]) assert.equal(parseLoc(l), null);
+  for (const s of ['😀', '👍🏽', '🤷‍♀️ ❤️', '🇩🇪']) assert.ok(isBigEmoji(s), s);
+  for (const s of ['', 'ok 😀', '12', '😀😀😀😀', '#']) assert.ok(!isBigEmoji(s), s);
+  for (const [n, all] of EMOJI) { assert.equal(new Set(all).size, all.length, n); for (const e of all) assert.ok(isBigEmoji(e), e); }
 });

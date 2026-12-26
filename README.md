@@ -45,6 +45,7 @@ Auf dem Handy die Seite „Zum Home-Bildschirm“ hinzufügen. Auf dem iPhone is
 - Der Server erfährt, ob ein Umschlag eine Nachricht oder nur eine Bestätigung ist.
 - Der Server sieht, wer wie große Dateien hochlädt. Andere Dateiarten (z. B. PDF, WebM) werden unverändert gesendet, samt Metadaten.
 - Mit Einladungscode sehen alle Mitglieder die Namen aller anderen unter „Kontakte“.
+- Ein Standort wird verschlüsselt gesendet. Wer „In Karten öffnen“ antippt, übergibt ihn an Apple oder Google Maps.
 - Selbstlöschung schützt nicht vor Screenshots.
 
 ## Tests
