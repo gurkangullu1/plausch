@@ -2,6 +2,7 @@
 import * as C from './crypto.js';
 import { Vault, putPiece, getPiece, keepOnly } from './vault.js';
 import * as F from './files.js';
+import { Groups } from './groups.js';
 
 const DAY = 864e5;
 export const TTLS = [0, 3600e3, DAY, 7 * DAY, 30 * DAY];
@@ -55,7 +56,7 @@ export class Core {
         else if (m.t === 'members') this.loadMembers();
         else if (m.t === 'hello') {
           const err = await this.login(m.nonce).catch(() => 'offline');
-          if (!err) { this.online = true; this.backoff = 1000; this.onOnline?.(); this.onChange(); this.flush(); this.upload(); this.loadMembers(); }
+          if (!err) { this.online = true; this.backoff = 1000; this.onOnline?.(); this.onChange(); this.flush(); this.upload(); this.loadMembers(); this.meet(); }
           done(err);
           if (err) ws.close();
         }
@@ -141,23 +142,28 @@ export class Core {
   }
 
   // ---------- Senden ----------
-  queue(c, payload, msgId = null) {
+  queue(c, payload, msgId = null, chat = c.name) {
     const body = C.encrypt(c.sessions[0], this.d.name, c.name, payload);
-    this.d.outbox.push({ cid: uid(), to: c.name, body, msgId, quiet: !['text', 'file', 'loc'].includes(payload.k) });
+    this.d.outbox.push({ cid: uid(), to: c.name, body, msgId, chat, quiet: !['text', 'file', 'loc', 'state'].includes((payload.p ?? payload).k) });
   }
+  // Einen Inhalt an eine Person oder eine Gruppe senden.
+  post(c, m, payload) {
+    if (c.group) { Object.assign(m, { due: this.others(c), got: [], seen: [] }); this.cast(c, payload, m.id); }
+    else { this.queue(c, payload, m.id); this.syncPic(c); }
+  }
+  okTtl(t) { return TTLS.includes(t) ? t : 0; }
   note(c, sys) { c.msgs.push({ id: uid(), sys, ts: Date.now() }); c.at = Date.now(); }
   async send(c, text, loc = null) {
     await this.run(() => {
       const now = Date.now(), m = { id: uid(), me: true, text, ...(loc && { loc }), ts: now, st: 'wait', exp: c.ttl ? now + c.ttl : 0 };
       c.msgs.push(m); c.at = now;
-      this.queue(c, loc ? { k: 'loc', id: m.id, loc, ttl: c.ttl } : { k: 'text', id: m.id, text, ttl: c.ttl }, m.id);
-      this.syncPic(c);
+      this.post(c, m, loc ? { k: 'loc', id: m.id, loc, ttl: c.ttl } : { k: 'text', id: m.id, text, ttl: c.ttl });
     });
-    this.flush();
+    this.meet();
   }
   async setTtl(c, ttl) {
-    await this.run(() => { c.ttl = ttl; this.queue(c, { k: 'ttl', ttl }); this.note(c, { ttl, me: true }); });
-    this.flush();
+    await this.run(() => { c.ttl = ttl; if (c.group) this.cast(c, { k: 'ttl', ttl }); else this.queue(c, { k: 'ttl', ttl }); this.note(c, { ttl, me: true }); });
+    this.meet();
   }
   async flush() {
     if (this.flushing) return;
@@ -169,8 +175,9 @@ export class Core {
         if (r.err === 'slow' || r.err === 'server') { setTimeout(() => this.flush(), 4000); break; }
         await this.run(() => {
           this.d.outbox = this.d.outbox.filter((x) => x !== o);
-          const m = o.msgId && this.d.contacts[o.to]?.msgs.find((x) => x.id === o.msgId);
-          if (m && m.st === 'wait') m.st = r.ok ? 'sent' : 'fail';
+          const chat = this.d.contacts[o.chat ?? o.to], m = o.msgId && chat?.msgs.find((x) => x.id === o.msgId);
+          if (chat?.group && !r.ok) this.undelivered(o, r.err);
+          else if (m && m.st === 'wait') m.st = r.ok ? 'sent' : 'fail';
         });
       }
     } finally { this.flushing = false; }
@@ -179,6 +186,7 @@ export class Core {
   // ---------- Profilbild ----------
   // Geht nur an Menschen, denen man schreibt oder die man angenommen hat.
   syncPic(c) {
+    if (c.group) return;
     const { img = null, ver = '' } = this.d.pic ?? {};
     if (!c.accepted || c.blocked || (c.picSent ?? '') === ver) return;
     this.queue(c, { k: 'pic', img }); c.picSent = ver;
@@ -226,10 +234,9 @@ export class Core {
           const { srv, key, name, mime, size, w, h } = m.file;
           m.st = 'wait'; delete m.file.up;
           if (m.ttl) m.exp = Date.now() + m.ttl;
-          this.queue(c, { k: 'file', id: m.id, ttl: m.ttl, file: { srv, key, name, mime, size, w, h } }, m.id);
-          this.syncPic(c);
+          this.post(c, m, { k: 'file', id: m.id, ttl: m.ttl, file: { srv, key, name, mime, size, w, h } });
         });
-        this.flush();
+        this.meet();
       }
     } finally { this.uploading = false; }
   }
@@ -274,7 +281,7 @@ export class Core {
       }
       this.progress.delete(f.lid);
       await this.run(() => { f.have = true; });
-      if (!this.dead) await fetch(`/blob/${f.srv}`, { method: 'DELETE' }).catch(() => {}); // abgeholt, der Server braucht sie nicht mehr
+      if (!this.dead && !f.keep) await fetch(`/blob/${f.srv}`, { method: 'DELETE' }).catch(() => {}); // abgeholt, der Server braucht sie nicht mehr
     } finally { this.busy.delete(f.lid); this.progress.delete(f.lid); if (!this.dead) this.onChange(); }
   }
   async readFile(f) {
@@ -308,7 +315,7 @@ export class Core {
     });
     if (this.dead) return; // nicht bestätigt: kommt nach dem Entsperren erneut
     if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ack', seq: env.seq }));
-    this.flush();
+    this.meet();
     if (alertFor) this.onMessage(alertFor);
   }
   open(env, c) {
@@ -323,7 +330,8 @@ export class Core {
     const { session, payload: p } = C.decrypt(s, env.from, name, m);
     if (fresh && m.init.opk) keys.opks = keys.opks.filter((k) => k.id !== m.init.opk);
     if (!c) {
-      if (!settings.strangers) return null;
+      const g = p?.k === 'g' && Object.hasOwn(this.d.contacts, `#${p.g}`) && this.d.contacts[`#${p.g}`];
+      if (!settings.strangers && !g?.members.includes(env.from)) return null;
       c = this.contact(env.from, m.init, false);
       c.ttl = 0;
       c.hidden = true; // erst eine echte Nachricht macht die Anfrage sichtbar
@@ -333,12 +341,10 @@ export class Core {
     if (c.blocked || !p || typeof p !== 'object') return null;
 
     const ids = Array.isArray(p.ids) ? p.ids : [];
-    const file = p.k === 'file' && F.parseFile(p.file);
-    const isText = p.k === 'text' && typeof p.text === 'string' && p.text.length <= MAX_TEXT;
-    const loc = p.k === 'loc' && parseLoc(p.loc);
-    if ((isText || file || loc) && typeof p.id === 'string') {
-      const ttl = TTLS.includes(p.ttl) ? p.ttl : 0;
-      c.msgs.push({ id: p.id, me: false, text: isText ? p.text : '', ...(loc && { loc }), ...(file && { file: { ...file, lid: uid() } }), ts: Math.min(env.ts || now, now), ttl, exp: 0, new: true });
+    if (p.k === 'g') return this.openGroup(c, p.g, p.p, env.ts);
+    const got = this.content(p, env.ts);
+    if (got) {
+      c.msgs.push(got);
       c.unread++; c.at = now; c.hidden = false;
       if (c.accepted) this.queue(c, { k: 'dlv', ids: [p.id] });
       return c;
@@ -350,6 +356,15 @@ export class Core {
     return null;
   }
 
+  // Text, Datei oder Standort prüfen und in eine Nachricht umwandeln
+  content(p, ts) {
+    const file = p.k === 'file' && F.parseFile(p.file), loc = p.k === 'loc' && parseLoc(p.loc);
+    const isText = p.k === 'text' && typeof p.text === 'string' && p.text.length <= MAX_TEXT;
+    if (!(isText || file || loc) || typeof p.id !== 'string' || p.id.length > 64) return null;
+    return { id: p.id, me: false, text: isText ? p.text : '', ...(loc && { loc }), ...(file && { file: { ...file, lid: uid() } }),
+      ts: Math.min(ts || Date.now(), Date.now()), ttl: this.okTtl(p.ttl), exp: 0, new: true };
+  }
+
   // Beim Ansehen: Ablaufzeit starten, optional Lesebestätigung senden.
   async markRead(c) {
     if (!c.msgs.some((m) => m.new) && !c.unread) return;
@@ -357,20 +372,25 @@ export class Core {
       const fresh = c.msgs.filter((m) => m.new);
       for (const m of fresh) { delete m.new; if (m.ttl) m.exp = Date.now() + m.ttl; }
       c.unread = 0;
-      if (fresh.length && c.accepted && this.d.settings.readReceipts) this.queue(c, { k: 'read', ids: fresh.map((m) => m.id) });
+      if (fresh.length && c.accepted && this.d.settings.readReceipts) { if (c.group) this.receipts(c, 'read', fresh); else this.queue(c, { k: 'read', ids: fresh.map((m) => m.id) }); }
     });
-    this.flush();
+    this.meet();
   }
   async accept(c) {
     await this.run(() => {
       c.accepted = true;
+      if (c.group) {
+        this.receipts(c, 'dlv', c.msgs);
+        if (this.d.settings.readReceipts) this.receipts(c, 'read', c.msgs.filter((m) => !m.new));
+        return;
+      }
       const ids = c.msgs.filter((m) => !m.me && !m.sys).map((m) => m.id);
       if (ids.length) this.queue(c, { k: 'dlv', ids });
       const seen = c.msgs.filter((m) => ids.includes(m.id) && !m.new).map((m) => m.id);
       if (seen.length && this.d.settings.readReceipts) this.queue(c, { k: 'read', ids: seen });
       this.syncPic(c);
     });
-    this.flush();
+    this.meet();
   }
   sweep() {
     if (this.dead) return;
@@ -387,4 +407,5 @@ export class Core {
     this.vault.forget();
   }
 }
+Object.assign(Core.prototype, Groups);
 export { Vault };

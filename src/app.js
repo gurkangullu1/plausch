@@ -2,6 +2,7 @@ import { Core, Vault, freshData, parseLoc, TTLS, MAX_TEXT } from './core.js';
 import { exists, wipe } from './vault.js';
 import { safetyNumber, unb64 } from './crypto.js';
 import * as push from './push.js';
+import { MAX_MEMBERS, cleanTitle } from './groups.js';
 import { EMOJI, isBigEmoji } from './emoji.js';
 import { prepare, profilePic, kind, MAX_FILE } from './files.js';
 
@@ -27,6 +28,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 const ICONS = {
   back: 'M15 5l-7 7 7 7', plus: 'M12 5v14M5 12h14', send: 'M12 19V5M5.5 11.5L12 5l6.5 6.5', edit: 'M12 5v14M5 12h14',
   lock: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z',
+  people: 'M9 5a3.2 3.2 0 1 1 0 6.4a3.2 3.2 0 0 1 0-6.4zM3 19c.4-3.4 2.8-5 6-5s5.6 1.6 6 5M16 5.4a3 3 0 0 1 0 5.8M17.5 14.3c2 .6 3.2 2.2 3.5 4.7',
   pin: 'M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 7.2a2.4 2.4 0 1 1 0 4.8a2.4 2.4 0 0 1 0-4.8z',
   smile: 'M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18zM9 9.5v.6M15 9.5v.6M8.2 14c2 2.6 5.6 2.6 7.6 0',
   photo: 'M5 5h14a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11A1.5 1.5 0 0 1 5 5zM4 16l4.5-4.5 4 4 3-3 4.5 4.5M15.5 8.7v.1',
@@ -48,6 +50,8 @@ function picUrl(img) {
   return pics.get(img);
 }
 const avatar = (name, big = '', img = null) => img ? h('img', { className: `avatar ${big}`, src: picUrl(img), alt: '' }) : h('span', { className: `avatar a${[...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 4} ${big}`, ariaHidden: 'true' }, name[0].toUpperCase());
+const titleOf = (c) => (c.group ? c.title : c.name);
+const face = (c, big = '') => (c.group ? h('span', { className: `avatar a0 ${big}`, ariaHidden: 'true' }, icon('people')) : avatar(c.name, big, c.accepted && c.pic));
 const gate = (title, lead, ...kids) => { side.hidden = true; side.replaceChildren(); document.body.classList.remove('split'); return h('main', { className: 'gate' }, h('div', { className: 'hero' }, logo(), h('h1', {}, title), h('p', { className: 'lead' }, lead)), h('div', { className: 'sheet' }, ...kids)); };
 const btn = (label, onclick, cls = 'primary') => h('button', { type: 'button', className: cls, onclick }, label);
 const field = (label, input) => h('label', { className: 'field' }, h('span', {}, label), input);
@@ -157,9 +161,10 @@ const status = () => (core.superseded
   : !core.online && h('div', { className: 'banner', role: 'status' }, 'Verbinde … Nachrichten werden später gesendet.'));
 
 function sysText(c, s) {
+  if (s.text) return s.text;
   if (s.bad === 'identity') return `Warnung: Eine Nachricht unter dem Namen ${c.name} kam mit falschen Schlüsseln und wurde abgelehnt.`;
   if (s.bad) return 'Eine Nachricht konnte nicht entschlüsselt werden.';
-  const who = s.me ? 'Du hast' : `${c.name} hat`;
+  const who = s.me ? 'Du hast' : `${s.who ?? c.name} hat`;
   return s.ttl ? `${who} selbstlöschende Nachrichten eingestellt: ${TTL_TEXT[s.ttl]}.` : `${who} selbstlöschende Nachrichten ausgeschaltet.`;
 }
 function list(full) {
@@ -171,10 +176,10 @@ function listParts() {
   const item = (c) => {
     const m = c.msgs.at(-1);
     const here = wide.matches && view.name === c.name;
-    return h('li', {}, h('button', { className: `chat${c.unread ? ' fresh' : ''}${here ? ' here' : ''}`, onclick: () => go('chat', c.name) }, avatar(c.name, '', c.accepted && c.pic),
-      h('span', { className: 'name' }, c.name, c.verified && h('span', { className: 'ok', title: 'Verifiziert' }, ' ✓')),
+    return h('li', {}, h('button', { className: `chat${c.unread ? ' fresh' : ''}${here ? ' here' : ''}`, onclick: () => go('chat', c.name) }, face(c),
+      h('span', { className: 'name' }, titleOf(c), c.verified && h('span', { className: 'ok', title: 'Verifiziert' }, ' ✓')),
       h('time', {}, m ? (isToday(m.ts) ? time(m.ts) : day(m.ts)) : ''),
-      h('span', { className: 'last' }, !c.accepted ? 'Möchte dir schreiben' : m ? (m.sys ? sysText(c, m.sys) : (m.me ? 'Du: ' : '') + preview(m)) : 'Noch keine Nachrichten'),
+      h('span', { className: 'last' }, !c.accepted ? (c.group ? 'Einladung in eine Gruppe' : 'Möchte dir schreiben') : m ? (m.sys ? sysText(c, m.sys) : (m.me ? 'Du: ' : m.from ? `${m.from}: ` : '') + preview(m)) : 'Noch keine Nachrichten'),
       c.unread > 0 && h('span', { className: 'badge', ariaLabel: `${c.unread} ungelesen` }, String(c.unread))));
   };
   const people = core.people, person = (n) => {
@@ -199,8 +204,51 @@ function add() {
     const n = name.value.trim().toLowerCase(), err = await core.add(n);
     if (err) return errText(err);
     go('chat', n);
-  }, field('Name der Person', name), h('p', { className: 'hint' }, 'Alle aus eurem Kreis findest du auch in der Chatliste unter „Kontakte“.'), submit('Chat öffnen'))));
-  name.focus();
+  }, field('Name der Person', name), h('p', { className: 'hint' }, 'Alle aus eurem Kreis findest du auch in der Chatliste unter „Kontakte“.'), submit('Chat öffnen')),
+    h('div', { className: 'or' }, h('button', { type: 'button', className: 'quiet wide', onclick: () => go('newgroup') }, icon('people'), 'Neue Gruppe'))));
+  if (matchMedia('(pointer: fine)').matches) name.focus();
+}
+
+// ---------- Gruppen ----------
+const circle = () => [...new Set([...(core.d.members ?? []), ...Object.values(core.d.contacts).filter((c) => !c.group && c.accepted).map((c) => c.name)])]
+  .filter((n) => n !== core.d.name && !core.d.contacts[n]?.blocked).sort();
+function chooser(names) {
+  const boxes = names.map((n) => h('input', { type: 'checkbox', className: 'switch', value: n }));
+  return { el: h('div', { className: 'pickers' }, names.map((n, i) => h('label', { className: 'toggle' }, avatar(n, 'small', core.d.contacts[n]?.accepted && core.d.contacts[n].pic), h('span', {}, n), boxes[i]))), get: () => boxes.filter((b) => b.checked).map((b) => b.value) };
+}
+function newgroup() {
+  const title = h('input', { required: true, maxLength: 40, autocomplete: 'off' }), names = circle(), pick = chooser(names);
+  show(top(h('h1', {}, 'Neue Gruppe'), () => go('add')), h('main', { className: 'pad' }, names.length ? form(async () => {
+    if (!cleanTitle(title.value)) return 'Gib der Gruppe einen Namen.';
+    const who = pick.get();
+    if (!who.length) return 'Wähle mindestens eine Person aus.';
+    if (who.length >= MAX_MEMBERS) return `Eine Gruppe kann höchstens ${MAX_MEMBERS} Mitglieder haben.`;
+    go('chat', await core.createGroup(title.value, who));
+  }, field('Name der Gruppe', title), h('h2', {}, 'Wer ist dabei?'), pick.el, submit('Gruppe erstellen')) : h('p', { className: 'hint' }, 'Es ist noch niemand da. Lade zuerst jemanden ein.')));
+}
+function groupInfo(g) {
+  const admin = g.admin === core.d.name && !g.left, again = () => { if (core?.d.contacts[g.name]) go('info', g.name); };
+  const rest = circle().filter((n) => !g.members.includes(n)), pick = chooser(rest), title = h('input', { value: g.title, required: true, maxLength: 40, autocomplete: 'off' });
+  show(top(h('h1', {}, ''), () => go('chat', g.name)), h('main', { className: 'pad' },
+    h('div', { className: 'profile' }, face(g, 'big'), h('h2', {}, g.title), h('p', { className: 'hint' }, g.left ? 'Du bist nicht mehr dabei' : `${g.members.length} ${g.members.length === 1 ? 'Mitglied' : 'Mitglieder'}`)),
+    section('Mitglieder', h('div', { className: 'pickers' }, g.members.map((n) => h('div', { className: 'toggle' }, avatar(n, 'small', core.d.contacts[n]?.accepted && core.d.contacts[n].pic),
+      h('span', {}, n === core.d.name ? `${n} (du)` : n, n === g.admin && h('small', {}, 'Verwaltet die Gruppe')),
+      admin && n !== core.d.name && h('button', { type: 'button', className: 'link', ariaLabel: `${n} entfernen`, onclick: async () => { if (await confirmBox(`${n} entfernen?`, 'Neue Nachrichten der Gruppe kommen dort dann nicht mehr an.', 'Entfernen')) { await core.editGroup(g, { members: g.members.filter((x) => x !== n) }); again(); } } }, 'Entfernen'))))),
+    admin && rest.length > 0 && section('Hinzufügen', form(async () => {
+      const who = pick.get();
+      if (!who.length) return 'Wähle mindestens eine Person aus.';
+      if (g.members.length + who.length > MAX_MEMBERS) return `Eine Gruppe kann höchstens ${MAX_MEMBERS} Mitglieder haben.`;
+      await core.editGroup(g, { members: [...g.members, ...who] }); again();
+    }, pick.el, h('p', { className: 'hint' }, 'Neue Mitglieder sehen nur, was ab jetzt geschrieben wird.'), submit('Hinzufügen'))),
+    admin && section('Name', form(async () => { if (!cleanTitle(title.value)) return 'Gib der Gruppe einen Namen.'; await core.editGroup(g, { title: title.value }); again(); }, field('Name der Gruppe', title), submit('Umbenennen'))),
+    g.accepted && !g.left && section('Selbstlöschende Nachrichten', field('Neue Nachrichten löschen nach', select(g.ttl, ttlOptions, (v) => core.setTtl(g, v))), h('p', { className: 'hint' }, 'Gilt für alle in der Gruppe.')),
+    section('Chat', h('div', { className: 'stack' },
+      btn('Verlauf löschen', async () => { if (await confirmBox('Verlauf löschen?', 'Der Verlauf wird nur auf diesem Gerät gelöscht.', 'Löschen')) { await core.run(() => { g.msgs = []; g.unread = 0; }); core.gc(); go('chat', g.name); } }, 'quiet'),
+      btn(g.left ? 'Gruppe löschen' : 'Gruppe verlassen', () => leave(g), 'danger')))));
+}
+async function leave(g) {
+  if (!await confirmBox(g.left ? 'Gruppe löschen?' : 'Gruppe verlassen?', 'Der Verlauf wird auf diesem Gerät gelöscht.', g.left ? 'Löschen' : 'Verlassen')) return;
+  await core.leaveGroup(g); go('list');
 }
 
 const ST = { up: ['◷', 'Wird hochgeladen'], wait: ['◷', 'Wartet auf Verbindung'], sent: ['◷', 'Unterwegs'], dlv: ['✓', 'Angekommen'], read: ['✓', 'Gelesen'], fail: ['!', 'Nicht gesendet'] };
@@ -235,7 +283,7 @@ function placeCard({ lat, lon, acc }) {
     h('span', {}, h('b', {}, 'Standort'), h('span', {}, `auf etwa ${acc < 1000 ? `${Math.max(acc, 1)} m` : `${Math.round(acc / 1000)} km`} genau`), h('u', {}, 'In Karten öffnen')));
 }
 async function sendPlace(c) {
-  if (!await confirmBox('Standort senden?', `${c.name} sieht dann, wo du gerade bist. Es wird nur dieser eine Ort gesendet, keine laufende Verfolgung.`, 'Senden', false)) return;
+  if (!await confirmBox('Standort senden?', `${c.group ? `Alle in „${c.title}“ sehen` : `${c.name} sieht`} dann, wo du gerade bist. Es wird nur dieser eine Ort gesendet, keine laufende Verfolgung.`, 'Senden', false)) return;
   const cur = core;
   try {
     const { coords: p } = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 20_000, maximumAge: 30_000 }));
@@ -269,17 +317,17 @@ function messages(c) {
       st && h('span', { className: `st ${m.st}`, title: st[1], ariaLabel: st[1] }, ` ${st[0]}`));
     // Körper und Fußzeile getrennt: ein neues Häkchen darf ein laufendes Video nicht neu starten.
     const body = f ? [urls.get(f.lid), f.have, f.gone, !f.have && p, c.accepted].join() : 'text';
-    out.push({ key: m.id, sig: body, foot, footSig: [m.st, p, m.exp].join(), make: () => h('li', { className: `msg ${m.me ? 'me' : 'you'}` }, f ? media(c, m) : m.loc ? placeCard(m.loc) : h('p', { dir: 'auto', className: isBigEmoji(m.text) ? 'big' : '' }, m.text),
+    out.push({ key: m.id, sig: body, foot, footSig: [m.st, p, m.exp].join(), make: () => h('li', { className: `msg ${m.me ? 'me' : 'you'}` }, m.from ? h('span', { className: 'from' }, m.from) : null, f ? media(c, m) : m.loc ? placeCard(m.loc) : h('p', { dir: 'auto', className: isBigEmoji(m.text) ? 'big' : '' }, m.text),
       m.st === 'fail' && WHY[m.why] ? h('p', { className: 'gone' }, WHY[m.why]) : null, foot()) });
     if (m.st === 'fail') out.at(-1).sig += '!';
   }
   // Aufeinanderfolgende Nachrichten einer Person rücken zusammen.
-  const side = (i) => c.msgs[i] && !c.msgs[i].sys && c.msgs[i].me;
+  const side = (i) => c.msgs[i] && !c.msgs[i].sys && (c.msgs[i].me ? 'me' : c.msgs[i].from ?? 'you');
   const place = new Map(c.msgs.map((m, i) => [m.id, i]));
   for (const x of out) {
     const i = place.get(x.key), m = c.msgs[i];
     if (!m || m.sys) continue;
-    const near = (j) => side(j) === m.me && Math.abs(c.msgs[j].ts - m.ts) < 3e5;
+    const near = (j) => side(j) === side(i) && Math.abs(c.msgs[j].ts - m.ts) < 3e5;
     x.cls = `msg ${m.me ? 'me' : 'you'}${m.file && kind(m.file.mime) === 'image' ? ' photo-msg' : ''}${near(i - 1) ? ' joined' : ''}${near(i + 1) ? '' : ' tail'}`;
   }
   return out;
@@ -317,6 +365,9 @@ async function attach(c, files) {
 }
 function chat(c, full) {
   let ul = document.getElementById('msgs');
+  // Mitglied oder Name der Gruppe geändert: Kopf und Eingabe neu aufbauen
+  const shape = c.group ? [c.title, c.members, c.left].join() : '';
+  if (ul && ul._shape !== shape) full = true;
   if (full || !ul) {
     const box = h('textarea', { rows: 1, maxLength: MAX_TEXT, placeholder: 'Nachricht', ariaLabel: 'Nachricht', value: drafts[c.name] ?? '' });
     const send = () => { const t = box.value.trim(); if (!t) return; box.value = ''; delete drafts[c.name]; box.style.height = ''; core.send(c, t); closeTray(); box.focus(); };
@@ -332,17 +383,18 @@ function chat(c, full) {
       h('button', { type: 'button', onclick: () => { closeTray(); pick.click(); } }, icon('photo'), 'Foto, Video oder Datei'),
       h('button', { type: 'button', onclick: () => { closeTray(); sendPlace(c); } }, icon('pin'), 'Standort'));
     box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); send(); } });
-    ul = h('ul', { id: 'msgs', className: 'msgs', ariaLive: 'polite' });
+    ul = h('ul', { id: 'msgs', className: 'msgs', ariaLive: 'polite' }); ul._shape = shape;
     const pick = h('input', { type: 'file', multiple: true, hidden: true, ariaLabel: 'Datei auswählen', onchange: () => { const f = [...pick.files]; pick.value = ''; attach(c, f); } });
-    show(top(h('button', { className: 'title', onclick: () => go('info', c.name) }, avatar(c.name, 'small', c.accepted && c.pic), h('span', {}, h('b', {}, c.name), h('small', {}, c.verified ? 'Verifiziert ✓' : 'Sicherheit & Infos'))), () => go('list')),
+    show(top(h('button', { className: 'title', onclick: () => go('info', c.name) }, face(c, 'small'), h('span', {}, h('b', {}, titleOf(c)), h('small', {}, c.group ? c.members.join(', ') : c.verified ? 'Verifiziert ✓' : 'Sicherheit & Infos'))), () => go('list')),
       h('div', { id: 'status' }), ul, c.accepted && tray,
-      c.accepted ? h('footer', { className: 'compose' }, pick, iconBtn('plus', 'Anhängen', extras), h('div', { className: 'write' }, box, iconBtn('smile', 'Smileys', smileys)), iconBtn('send', 'Senden', send, 'send'))
-        : h('footer', { className: 'request' }, h('p', {}, `${c.name} möchte dir schreiben. Kennst du diese Person?`),
-          h('div', { className: 'row' }, btn('Blockieren', () => block(c), 'danger'), btn('Annehmen', async () => { await core.accept(c); render(true); }))));
+      c.group && (c.left || c.members.length < 2) ? h('footer', { className: 'request' }, h('p', {}, c.left ? 'Du bist nicht mehr in dieser Gruppe.' : 'Außer dir ist niemand mehr in dieser Gruppe.'))
+        : c.accepted ? h('footer', { className: 'compose' }, pick, iconBtn('plus', 'Anhängen', extras), h('div', { className: 'write' }, box, iconBtn('smile', 'Smileys', smileys)), iconBtn('send', 'Senden', send, 'send'))
+        : h('footer', { className: 'request' }, h('p', {}, c.group ? `${c.admin} lädt dich in die Gruppe „${c.title}“ ein.` : `${c.name} möchte dir schreiben. Kennst du diese Person?`),
+          h('div', { className: 'row' }, c.group ? btn('Ablehnen', () => leave(c), 'danger') : btn('Blockieren', () => block(c), 'danger'), btn('Annehmen', async () => { await core.accept(c); render(true); }))));
     if (c.accepted && matchMedia('(pointer: fine)').matches) box.focus();
   }
-  const face = document.querySelector('.title .avatar'), img = (c.accepted && c.pic) || null; // neues Bild sofort zeigen
-  if (full) face._img = img; else if (face._img !== img) { const n = avatar(c.name, 'small', img); n._img = img; face.replaceWith(n); }
+  const shown = document.querySelector('.title .avatar'), img = (c.accepted && c.pic) || null; // neues Bild sofort zeigen
+  if (full) shown._img = img; else if (shown._img !== img) { const n = avatar(c.name, 'small', img); n._img = img; shown.replaceWith(n); }
   const atEnd = full || ul.scrollHeight - ul.scrollTop - ul.clientHeight < 80;
   document.getElementById('status').replaceChildren(...[status()].filter(Boolean));
   patch(ul, messages(c));
@@ -426,7 +478,7 @@ function render(full = false) {
   if (y) side.querySelector('main').scrollTop = y;
   if (view.at === 'chat' && c) chat(c, full);
   else if (view.at === 'list') list(full);
-  else if (full) ({ add, settings, info: () => info(c) })[view.at]();
+  else if (full) ({ add, newgroup, settings, info: () => (c?.group ? groupInfo(c) : c ? info(c) : go('list')) })[view.at]();
 }
 wide.addEventListener('change', () => { if (view.at === 'chat' || view.at === 'list') render(true); else render(); });
 function onChange() { if (core) render(); }

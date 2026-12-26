@@ -1,6 +1,6 @@
 # Plausch
 
-Einfacher Messenger: Text, Fotos, Videos und Dateien, nur zu zweit, Ende-zu-Ende-verschlüsselt. Ohne Telefonnummer, Werbung oder Tracking.
+Einfacher Messenger: Text, Fotos, Videos und Dateien, zu zweit oder in Gruppen bis 30 Personen, Ende-zu-Ende-verschlüsselt. Ohne Telefonnummer, Werbung oder Tracking.
 
 ## Auf dem eigenen Computer ausprobieren
 Benötigt Node.js ab 22.13.
@@ -46,6 +46,7 @@ Auf dem Handy die Seite „Zum Home-Bildschirm“ hinzufügen. Auf dem iPhone is
 - Der Server sieht, wer wie große Dateien hochlädt. Andere Dateiarten (z. B. PDF, WebM) werden unverändert gesendet, samt Metadaten.
 - Mit Einladungscode sehen alle Mitglieder die Namen aller anderen unter „Kontakte“.
 - Ein Standort wird verschlüsselt gesendet. Wer „In Karten öffnen“ antippt, übergibt ihn an Apple oder Google Maps.
+- Gruppennachrichten gehen einzeln verschlüsselt an jedes Mitglied. Der Server kennt keine Gruppen, könnte sie aber am Zeitpunkt der Nachrichten erahnen. Dateien in Gruppen bleiben verschlüsselt bis zu 30 Tage auf dem Server, damit alle sie laden können.
 - Selbstlöschung schützt nicht vor Screenshots.
 
 ## Tests

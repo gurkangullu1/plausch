@@ -196,3 +196,14 @@ body.split #tray{margin-inline:max(12px,calc((100% - 820px)/2))}
 .place b,.place u,.place span span{display:block}
 .place u{font-weight:650;text-underline-offset:4px;padding-top:4px}
 .pin{width:52px;height:52px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--bg);color:var(--ink)}
+.avatar .ico{width:52%;height:52%}
+.from{display:block;font-size:14px;font-weight:700;color:var(--mute)}
+.joined .from{display:none}
+.photo-msg .from{padding:3px 10px 4px}
+.title>span:last-child{min-width:0}
+.title small,.title b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.or{padding-top:28px;margin-top:28px;border-top:1px solid var(--line)}
+.wide{width:100%;display:flex;align-items:center;justify-content:center;gap:10px}
+.pickers{display:grid;gap:10px}
+.pickers .toggle>span:not(.avatar){flex:1;overflow-wrap:anywhere}
+.newgroup h2{font-size:20px}
