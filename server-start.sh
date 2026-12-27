@@ -11,8 +11,3 @@ apt-get install -y git docker.io docker-compose-v2 docker-buildx
 [ -d /opt/plausch ] || git clone "$REPO" /opt/plausch
 (umask 077; printf 'DOMAIN=%s\nINVITE_CODE=%s\n' "$DOMAIN" "$INVITE_CODE" > /opt/plausch/.env)
 sh /opt/plausch/install.sh
-# Jede Nacht neue Versionen holen, nur wenn es welche gibt
-cat > /etc/cron.d/plausch <<'C'
-PATH=/usr/sbin:/usr/bin:/sbin:/bin
-23 4 * * * root cd /opt/plausch && git fetch -q && [ "$(git rev-parse HEAD)" != "$(git rev-parse @{u})" ] && git pull -q --ff-only && sh install.sh >/var/log/plausch-update.log 2>&1
-C

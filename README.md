@@ -16,7 +16,7 @@ Du brauchst einen kleinen Linux-Server mit Docker (2 GB Arbeitsspeicher, 40 GB P
 
     ./install.sh
 
-Das Skript fragt nach der Domain, erzeugt einen Einladungscode, startet alles und zeigt den Einladungslink. Wer den Link hat, kann beitreten. Um neue Beitritte zu sperren, `INVITE_CODE` in `.env` ändern und das Skript erneut ausführen.
+Danach sucht der Server stündlich selbst nach neuen Versionen. Protokoll: `journalctl -u plausch-update`. Das Skript fragt nach der Domain, erzeugt einen Einladungscode, startet alles und zeigt den Einladungslink. Wer den Link hat, kann beitreten. Um neue Beitritte zu sperren, `INVITE_CODE` in `.env` ändern und das Skript erneut ausführen.
 Auf dem Handy die Seite „Zum Home-Bildschirm“ hinzufügen. Auf dem iPhone ist das Pflicht für Benachrichtigungen.
 
 **Sichern** (ohne Sicherung sind bei einem Serverausfall alle Konten weg), Datei danach woanders ablegen:
